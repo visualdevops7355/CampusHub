@@ -3,22 +3,30 @@ import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-const db = new DatabaseSync(process.env.CAMPUS_DB || "college.sqlite");
+import { labAccounts } from "./accounts.js";
+const protectedLab = process.argv.includes("--protected");
+const login = protectedLab
+  ? labAccounts((username, password) => console.log(username, password))
+  : null;
+const db = new DatabaseSync(
+  process.env.CAMPUS_DB ||
+    (protectedLab ? "protected.sqlite" : "college.sqlite"),
+);
 const run = (sql, ...params) => db.prepare(sql).run(...params);
 const all = (sql, ...params) => db.prepare(sql).all(...params);
-const roles = {
-  student: "Vishal",
-  faculty: "Dr Meera Rao",
-  admin: "Ananya Sen",
-};
-const subjects = [
-  "Data Structures",
-  "Computer Architecture",
-  "Discrete Mathematics",
-  "Web Technology",
-];
-const roster = ["Vishal", "Riya Sharma", "Kabir Singh"];
-const programmes = ["BCA", "BBA", "B.Com", "MCA"];
+import { portal, roles, subjects, roster, today, fail } from "./core.js";
+const { state: readState, change } = portal({ run, all });
+async function state(role, student) {
+  const result = await readState(role, student);
+  if (protectedLab) {
+    result.protectedLab = true;
+    if (!role || role === "student")
+      result.roster = roster.map((name, i) =>
+        role && student === i ? name : null,
+      );
+  }
+  return result;
+}
 db.exec(`
   CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY,title TEXT,body TEXT,category TEXT);
   CREATE TABLE IF NOT EXISTS applications(id INTEGER PRIMARY KEY,name TEXT,email TEXT,programme TEXT,status TEXT DEFAULT 'Pending',UNIQUE(email,programme));
@@ -29,10 +37,6 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS resources(id INTEGER PRIMARY KEY,subject TEXT,title TEXT,body TEXT);
   CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY,amount INTEGER,day TEXT);
 `);
-const today = (offset = 0) =>
-  new Date(Date.now() + 19800000 + offset * 86400000)
-    .toISOString()
-    .slice(0, 10);
 if (!db.prepare("PRAGMA user_version").get().user_version) {
   db.exec("BEGIN");
   run(
@@ -109,172 +113,6 @@ if (db.prepare("PRAGMA user_version").get().user_version === 1) {
   db.exec("COMMIT");
 }
 const sessions = new Map();
-const fail = (status, message) => {
-  throw Object.assign(new Error(message), { status });
-};
-function state(role, student = 0) {
-  const data = {
-    role,
-    name: role === "student" ? roster[student] : roles[role],
-    roster,
-    student,
-    subjects,
-    programmes,
-    today: today(),
-    notices: all("SELECT * FROM notices ORDER BY id DESC"),
-  };
-  if (role === "admin")
-    data.applications = all("SELECT * FROM applications ORDER BY id DESC");
-  if (role === "student" || role === "admin") {
-    data.tickets = all(
-      "SELECT * FROM tickets WHERE student=? ORDER BY id DESC",
-      student,
-    );
-    data.ledger = all("SELECT * FROM ledger WHERE student=?", student);
-  }
-  if (role === "student" || role === "faculty") {
-    data.tasks = all(
-      "SELECT * FROM tasks LEFT JOIN work ON tasks.id=work.task AND work.student=? ORDER BY due",
-      student,
-    );
-    data.resources = all("SELECT * FROM resources ORDER BY id DESC");
-    data.roll = all(
-      "SELECT * FROM roll WHERE student=? ORDER BY day DESC",
-      student,
-    );
-  }
-  return data;
-}
-function change(action, role, input, student) {
-  const field = (key, max = 100) => {
-    const v = input?.[key];
-    if (typeof v !== "string" || !v.trim() || v.trim().length > max)
-      fail(400, "Check the " + key + " field.");
-    return v.trim();
-  };
-  const choice = (key, values) => {
-    const value = field(key);
-    if (!values.includes(value)) fail(400, "Invalid " + key);
-    return value;
-  };
-  const number = (key, min, max = 1000000) => {
-    const val = field(key);
-    if (!/^\d+$/.test(val) || +val < min || +val > max)
-      fail(400, "Invalid " + key);
-    return +val;
-  };
-  const date = (key) => {
-    const s = field(key, 10);
-    if (
-      !/^\d{4}-\d\d-\d\d$/.test(s) ||
-      isNaN(Date.parse(s)) ||
-      new Date(s).toISOString().slice(0, 10) !== s
-    )
-      fail(400, "Invalid date");
-    return s;
-  };
-  const subject = () => choice("subject", subjects);
-  const id = () => number("id", 1);
-  const body = () => field("body", 4000);
-  const title = () => field("title");
-  if (action === "apply") {
-    const email = field("email").toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-      fail(400, "Enter a valid demo email.");
-    return run(
-      "INSERT OR IGNORE INTO applications(name,email,programme) VALUES(?,?,?)",
-      field("name"),
-      email,
-      choice("programme", programmes),
-    );
-  }
-  if (role === "admin") {
-    if (action === "review")
-      return run(
-        "UPDATE applications SET status=? WHERE id=?",
-        choice("status", ["Pending", "Shortlisted", "Declined"]),
-        id(),
-      );
-    if (action === "notice")
-      return run(
-        "INSERT INTO notices(title,body,category) VALUES(?,?,?)",
-        title(),
-        body(),
-        choice("category", ["Exams", "Admissions", "Events", "General"]),
-      );
-    if (action === "reply")
-      return run(
-        "UPDATE tickets SET reply=? WHERE id=? AND student=?",
-        body(),
-        id(),
-        student,
-      );
-    if (action === "receipt")
-      return run(
-        "INSERT INTO ledger(amount,day,student) SELECT ?,?,? WHERE ? <= 32000-(SELECT coalesce(sum(amount),0) FROM ledger WHERE student=?)",
-        number("amount", 1, 32000),
-        today(),
-        student,
-        number("amount", 1, 32000),
-        student,
-      );
-  }
-  if (role === "faculty") {
-    if (action === "resource")
-      return run(
-        "INSERT INTO resources(subject,title,body) VALUES(?,?,?)",
-        subject(),
-        title(),
-        body(),
-      );
-    if (action === "task") {
-      if (date("due") < today()) fail(400, "Choose today or later.");
-      return run(
-        "INSERT INTO tasks(subject,title,due,details) VALUES(?,?,?,?)",
-        subject(),
-        title(),
-        date("due"),
-        body(),
-      );
-    }
-    if (action === "roll") {
-      if (date("day") > today()) fail(400, "Choose today or earlier.");
-      return run(
-        "INSERT OR REPLACE INTO roll VALUES(?,?,?,?)",
-        subject(),
-        date("day"),
-        number("present", 0, 1),
-        student,
-      );
-    }
-    if (action === "grade")
-      return run(
-        "UPDATE work SET score=? WHERE task=? AND student=?",
-        number("score", 0, 100),
-        id(),
-        student,
-      );
-  }
-  if (role === "student") {
-    if (action === "ticket")
-      return run(
-        "INSERT INTO tickets(title,body,student) VALUES(?,?,?)",
-        title(),
-        body(),
-        student,
-      );
-    if (action === "submit")
-      return run(
-        "INSERT INTO work(task,answer,student) SELECT id,?,? FROM tasks WHERE id=? AND due>=? ON CONFLICT(task,student) DO UPDATE SET answer=excluded.answer WHERE work.score IS NULL",
-        body(),
-        student,
-        id(),
-        today(),
-      );
-  }
-  fail(403, "This action is unavailable for your role.");
-}
-
 const files = {
   "/": ["index.html", "text/html"],
   "/app.js": ["app.js", "text/javascript"],
@@ -305,7 +143,7 @@ const server = createServer(async (req, res) => {
     const session = sessions.get(token);
     const role = session?.expires > Date.now() ? session.role : null;
     if (req.url === "/api/state" && req.method === "GET")
-      return send(state(role, session?.student));
+      return send(await state(role, session?.student));
     if (!req.url.startsWith("/api/") || req.method !== "POST")
       fail(404, "Unknown route");
     if (
@@ -321,14 +159,20 @@ const server = createServer(async (req, res) => {
     }
     const input = JSON.parse(raw);
     const action = req.url.slice(5);
-    if (action === "demo" || action === "logout") {
-      const next = action === "demo" ? input?.role : null;
+    if (
+      (protectedLab && action === "demo") ||
+      (!protectedLab && action === "login")
+    )
+      fail(403, "Unavailable sign-in method.");
+    if (action === "demo" || action === "logout" || action === "login") {
+      const identity = action === "login" ? login(input) : input;
+      const next = action === "logout" ? null : identity?.role;
       if (
         action === "demo" &&
         (typeof next !== "string" || !Object.hasOwn(roles, next))
       )
         fail(400, "Unknown role");
-      const student = next ? (input.student ?? 0) : 0;
+      const student = next ? (identity.student ?? 0) : 0;
       if (!Number.isInteger(student) || !roster[student])
         fail(400, "Invalid student");
       sessions.delete(token);
@@ -346,7 +190,7 @@ const server = createServer(async (req, res) => {
           "; HttpOnly; SameSite=Strict; Path=/; Max-Age=" +
           (next ? 28800 : 0),
       );
-      return send(state(next, student));
+      return send(await state(next, student));
     }
     if (input?.context && input.context !== role + ":" + session?.student)
       fail(409, "Workspace changed. Refresh before saving.");
@@ -356,7 +200,7 @@ const server = createServer(async (req, res) => {
         409,
         "Already recorded, closed or outside the allowed balance. Refresh and check your entry.",
       );
-    send(state(role, session?.student));
+    send(await state(role, session?.student));
   } catch (e) {
     if (!e.status && !(e instanceof SyntaxError)) console.error(e);
     send(

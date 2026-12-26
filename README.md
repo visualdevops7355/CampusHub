@@ -1,5 +1,9 @@
 # CampusHub
 
+**[Open the live demo](https://campushub-visualdevops7355.insightfulcherry128.chatgpt.site/demo)** · [Test results](https://github.com/visualdevops7355/CampusHub/actions) · [Walkthrough](docs/QA.md)
+
+Choose **Campus portal** to try all three roles with sample data. Changes in the public demo stay in your browser. Use fictional details only.
+
 A full-stack college portal for Northfield College, a fictional campus in New Delhi. Follow an application from the public website to the admissions office, or complete an assignment from publication to grading.
 
 ![Northfield College homepage](docs/home.webp)
@@ -49,11 +53,26 @@ Open http://127.0.0.1:3000 and select **Campus portal**. Stop with Ctrl+C. On Wi
 - The first start seeds college.sqlite. Restarting preserves records and clears in-memory sessions. Use a different CAMPUS_DB path for a fresh dataset. PORT defaults to 3000. Dates use Indian Standard Time.
 - Run `npm test` for integration tests with an isolated in-memory database. The included GitHub Actions workflow runs the same tests on pushes and pull requests.
 
-## Scope and privacy
+## Access and deployment
 
-This is a local portfolio demo with three sample BCA students, one faculty profile and one administrator. Anyone with local access can choose any role. Role selection is a simulator, not identity verification. Do not expose this server publicly or enter real records. Admissions and receipts are local simulations. No payment or email service is connected. The programme catalogue, timetable and calendar are sample content. The campus photograph is AI-generated.
+| Mode | How to use | Data |
+| --- | --- | --- |
+| Public portfolio | Open the live demo above | Browser-local simulation with three fictional BCA students |
+| Local practice | Run `npm start` | SQLite sample records and an open role selector |
+| Password lab | Run `npm run protected` | Separate protected.sqlite database. Local terminal shows temporary credentials for five lab accounts on each launch. Keep this terminal private. |
+| Hosted workspace | Use **Staff and owner sign-in** at the bottom of the demo | Site-managed ChatGPT identity and server-side roles. Assigned accounts use D1. Admin can download an activity and records backup. |
 
-Before institutional use, add verified accounts, per-student and course enrolment rules, protected audit logs, backups, privacy controls and deployment security review.
+Run only one local server on a port at a time. The local modes bind to loopback. The campus image is AI-generated and the institution is fictional.
+
+### Hosting notes
+
+Run `node scripts/build-preview.js` then `node hosted/build.js` to generate the Worker entry in `worker/index.js`. Use the Sites managed identity gateway and D1 binding `DB`. Apply the schema in `hosted/schema.sql` followed by `hosted/payments.sql` once in order. Never deploy the Worker behind a gateway that trusts arbitrary client identity headers. The dev adapter is for anonymous preview only.
+
+Configure secrets outside Git. Set `PORTAL_OWNER` to the owner account email. Optional `PORTAL_MEMBERS` maps lower-case verified email addresses to a student index (0–2) or the string `faculty`. No visitor can grant themselves a hosted role through the public sample selector.
+
+The optional Stripe integration accepts only a test key in `STRIPE_TEST_KEY`. Test receipts are verified on return from checkout. It does not collect real fees. Optional `RESEND_KEY` and `MAIL_FROM` enable an owner-requested activity summary sent only to the signed-in owner. Provider calls are mocked in tests. Neither provider is required for the portfolio demo.
+
+This educational project uses simulated enrolments. Do not use real student or payment records. Institutional use requires a verified roster, access review, retention controls, recovery testing and a separate operational review of billing, privacy and security.
 
 ## Design references
 

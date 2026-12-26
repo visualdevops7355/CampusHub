@@ -145,6 +145,19 @@ const text = (label, value = "") =>
 const form = (action, fields, button, id = "") =>
   `<form data-action="${action}"><input type="hidden" name="id" value="${id}">${fields}<button class="primary">${button}</button><small role="alert"></small></form>`;
 function openModal(kind, index) {
+  if (kind === "portal" && data.protectedLab) {
+    if (
+      data.role &&
+      !document.querySelector(".workspace") &&
+      !Object.hasOwn(pages, location.hash.slice(1))
+    ) {
+      location.hash = "Overview";
+      return;
+    }
+    content.innerHTML = `<label>CampusHub / Local lab</label><h2>Sign in</h2><p>Use the temporary credentials displayed in your local terminal. Student accounts always open their assigned record.</p>${form("login", input("username", "Account", "text", 'autocomplete="username"') + input("password", "Password", "password", 'autocomplete="current-password"') + '<label>Faculty or admin record<select name="student"><option value="0">BCA 203</option><option value="1">BCA 204</option><option value="2">BCA 205</option></select></label>', "Sign in")}`;
+    dialog.showModal();
+    return;
+  }
   if (kind === "find") {
     content.innerHTML = `<h2>Search campus</h2><input type="search" aria-label="Search campus" placeholder="Try fees, BCA or exams…" id="query"><div id="hits"></div>`;
     dialog.showModal();
@@ -188,7 +201,7 @@ function openModal(kind, index) {
   }
   content.innerHTML =
     kind === "portal"
-      ? `<label>CampusHub / Local demo</label><h2>Choose a workspace</h2><p>Choose a sample student, then explore a role. Demo access is open to all.</p><label>Student record<select id="student">${data.roster.map((name, i) => `<option value="${i}" ${i === data.student ? "selected" : ""}>${name} · BCA ${203 + i}</option>`).join("")}</select></label>${["student", "faculty", "admin"].map((r, i) => `<button class="role" data-role="${r}">${icon(["cap", "book", "grid"][i])}${r}${arrow}</button>`).join("")}`
+      ? `<label>CampusHub / ${data.hosted ? "Signed in" : "Local demo"}</label><h2>Choose a workspace</h2><p>${data.hosted ? "Choose an available workspace for your account. Use sample records only." : "Choose a sample student, then explore a role. Demo access is open to all."}</p><label>Student record<select id="student">${data.roster.map((name, i) => (!name ? "" : `<option value="${i}" ${i === data.student ? "selected" : ""}>${name} · BCA ${203 + i}</option>`)).join("")}</select></label>${(data.allowedRoles || ["student", "faculty", "admin"]).map((r, i) => `<button class="role" data-role="${r}">${icon(["cap", "book", "grid"][i])}${r}${arrow}</button>`).join("")}`
       : `<label>Admissions 2027–28</label><h2>Register interest</h2><p>Demo only. Use a fictional name and email. No email will be sent.</p>${form("apply", input("name", "Name") + input("email", "Email", "email") + select("programme", data.programmes, data.programmes[index]), "Submit application")}`;
   dialog.showModal();
 }
@@ -327,7 +340,7 @@ function view(page) {
               faculty ? "Ready to grade" : "Due " + date(t.due),
               "Assignments",
             ]);
-      return `<div class="metrics">${shortcuts}</div><section class="split">${summary}${panel(admin ? "Open tickets" : faculty ? "Grading queue" : "Upcoming assignments", queue.map(([title, sub, page]) => `<a class="hit" href="#${page}"><div>${esc(title)}<small>${sub}</small></div>${arrow}</a>`).join("") || "<p>You're all caught up.</p>")}${panel("Latest notices", notices())}${panel("January 2027", calendar())}</section>`;
+      return `${data.canExport && admin ? '<button class="line" data-backup>Download campus backup</button>' : ""}${admin && data.mailEnabled ? '<button class="line" data-notify>Email me a summary</button>' : ""}<div class="metrics">${shortcuts}</div><section class="split">${summary}${panel(admin ? "Open tickets" : faculty ? "Grading queue" : "Upcoming assignments", queue.map(([title, sub, page]) => `<a class="hit" href="#${page}"><div>${esc(title)}<small>${sub}</small></div>${arrow}</a>`).join("") || "<p>You're all caught up.</p>")}${panel("Latest notices", notices())}${panel("January 2027", calendar())}</section>`;
     }
     case "Results": {
       const graded = tasks.filter((t) => t.score != null);
@@ -443,7 +456,7 @@ function view(page) {
       return group(
         panel(
           "Semester III · ₹32,000",
-          `<h2>${money(balance())} due</h2><p>Demo ledger • No online payments</p>${admin && balance() ? form("receipt", input("amount", "Record amount received (₹)", "number", `min="1" max="${balance()}"`), "Add receipt") : ""}`,
+          `<h2>${money(balance())} due</h2><p>Sample fee ledger · No real charges</p>${!admin && balance() && data.payments ? '<button class="primary" data-checkout>Pay balance in test mode</button>' : ""}${admin && balance() ? form("receipt", input("amount", "Record amount received (₹)", "number", `min="1" max="${balance()}"`), "Add receipt") : ""}`,
         ) +
           panel(
             "Receipt history",
@@ -519,8 +532,8 @@ function render() {
   const page = location.hash.slice(1) || "home";
   const menu = menus[data.role];
   if (menu?.includes(page)) {
-    app.innerHTML = `<div class="workspace"><aside><div class="brandrow">${logo}<button class="circle hamburger" data-menu aria-label="Navigation" aria-expanded="false">${icon("menu")}</button></div><div class="menu">${menu.map((p) => `<a href="#${p}" class="${p === page ? "active" : ""}">${icon(pages[p])}${p}</a>`).join("")}</div><div class="identity"><b>${esc(data.name)}</b><small>${data.role} · Demo</small></div></aside>
-    <main><div class="bar"><label>${data.role} portal</label>${tools()}<button class="switch" data-open="portal">Switch role</button><button class="circle" data-logout aria-label="Sign out" title="Sign out">${icon("out")}</button></div>
+    app.innerHTML = `<div class="workspace"><aside><div class="brandrow">${logo}<button class="circle hamburger" data-menu aria-label="Navigation" aria-expanded="false">${icon("menu")}</button></div><div class="menu">${menu.map((p) => `<a href="#${p}" class="${p === page ? "active" : ""}">${icon(pages[p])}${p}</a>`).join("")}</div><div class="identity"><b>${esc(data.name)}</b><small>${data.role} · ${data.hosted ? "Online" : data.protectedLab ? "Local lab" : "Demo"}</small></div></aside>
+    <main><div class="bar"><label>${data.role} portal</label>${tools()}<button class="switch" data-open="portal">${data.hosted ? "Workspace" : "Switch role"}</button><button class="circle" data-logout aria-label="Sign out" title="Sign out">${icon("out")}</button></div>
     <div class="welcome"><h2>${page === "Overview" ? "Welcome, " + data.name : page}</h2><p>${page === "Applications" ? "Admissions 2027–28" : data.roster[data.student] + " · BCA " + (203 + data.student) + " · Semester III"}</p></div>${view(page)}</main></div>`;
     document.querySelector(".active").setAttribute("aria-current", "page");
   } else {
@@ -543,6 +556,7 @@ async function request(action, values) {
   );
   const result = await res.json();
   if (!res.ok) throw Error(result.error);
+  if (action === "notify" || action === "checkout") return result;
   data = result;
 }
 function notify(message) {
@@ -620,7 +634,22 @@ document.addEventListener("click", async (event) => {
     event.preventDefault();
     openModal(d.open, d.index);
   }
+  if ("notify" in d || "checkout" in d) {
+    button.disabled = true;
+    try {
+      const result = await request("notify" in d ? "notify" : "checkout", {
+        context: data.role + ":" + data.student,
+      });
+      if (result.url) window.location.assign(result.url);
+      else notify("Email accepted for delivery.");
+    } catch (e) {
+      notify(e.message);
+    } finally {
+      button.disabled = false;
+    }
+  }
   if ("print" in d) window.print();
+  if ("backup" in d) window.location.assign("/api/export");
   if (d.download) {
     const r = data.resources.find((r) => r.id === +d.download);
     const link = document.createElement("a");
@@ -638,6 +667,10 @@ document.addEventListener("click", async (event) => {
         student: Number(document.querySelector("#student")?.value || 0),
       });
       dialog.close();
+      if (!d.role && data.hosted) {
+        window.open("/signout-with-chatgpt?return_to=%2F", "_top");
+        return;
+      }
       const target = d.role ? "Overview" : "home";
       if (location.hash === "#" + target) render();
       else location.hash = target;
@@ -659,6 +692,12 @@ document.addEventListener("submit", async (e) => {
     const pos = window.scrollY;
     await request(f.dataset.action, values);
     dialog.close();
+    if (f.dataset.action === "login") {
+      content.replaceChildren();
+      if (location.hash === "#Overview") render();
+      else location.hash = "Overview";
+      return;
+    }
     render();
     window.scrollTo(0, pos);
     notify(
@@ -694,6 +733,19 @@ dialog.addEventListener("click", (e) => {
 });
 try {
   await request("state");
+  const paid = new URLSearchParams(location.search).get("paid");
+  if (paid && data.payments) {
+    try {
+      await request("confirm", {
+        context: data.role + ":" + data.student,
+        id: paid,
+      });
+      history.replaceState(null, "", "/#Fees");
+      notify("Test payment verified.");
+    } catch (e) {
+      notify(e.message);
+    }
+  }
   window.addEventListener("hashchange", render);
   window.addEventListener("focus", async () => {
     if (dialog.open || document.querySelector("form")) return;
@@ -710,6 +762,5 @@ try {
   });
   render();
 } catch (e) {
-  app.textContent =
-    "Could not load CampusHub. Check the local server and refresh.";
+  app.textContent = "Unable to open CampusHub. " + e.message;
 }
