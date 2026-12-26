@@ -1,6 +1,10 @@
 # CampusHub
 
-**[Open the live demo](https://campushub-visualdevops7355.insightfulcherry128.chatgpt.site/demo)** · [Test results](https://github.com/visualdevops7355/CampusHub/actions) · [Walkthrough](docs/QA.md)
+[![CampusHub tests](https://github.com/visualdevops7355/CampusHub/actions/workflows/tests.yml/badge.svg)](https://github.com/visualdevops7355/CampusHub/actions/workflows/tests.yml)
+
+**JavaScript · Node.js · SQLite · Cloudflare Workers · D1**
+
+**[Open the live demo](https://campushub-visualdevops7355.insightfulcherry128.chatgpt.site/demo)** · [How it works](docs/ARCHITECTURE.md) · [Walkthrough](docs/QA.md)
 
 Choose **Campus portal** to try all three roles with sample data. Changes in the public demo stay in your browser. Use fictional details only.
 
