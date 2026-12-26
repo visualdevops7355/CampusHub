@@ -1,16 +1,40 @@
 # CampusHub
 
-[![CampusHub tests](https://github.com/visualdevops7355/CampusHub/actions/workflows/tests.yml/badge.svg)](https://github.com/visualdevops7355/CampusHub/actions/workflows/tests.yml)
+A college management portal that connects students, faculty and administrators. Follow an application from enquiry to shortlisting, or submit an assignment and see how a grade reaches the student dashboard.
 
-**JavaScript · Node.js · SQLite · Cloudflare Workers · D1**
+[![CampusHub tests](https://github.com/visualdevops7355/CampusHub/actions/workflows/tests.yml/badge.svg)](https://github.com/visualdevops7355/CampusHub/actions/workflows/tests.yml) · **Node.js 24+** · JavaScript · SQLite · Cloudflare Workers · D1
 
-**[Open the live demo](https://campushub-visualdevops7355.insightfulcherry128.chatgpt.site/demo)** · [How it works](docs/ARCHITECTURE.md) · [Walkthrough](docs/QA.md)
+**[Try CampusHub](https://campushub-visualdevops7355.insightfulcherry128.chatgpt.site/demo)**　|　[Architecture](docs/ARCHITECTURE.md)　|　[Test walkthrough](docs/QA.md)　|　[Download source](https://github.com/visualdevops7355/CampusHub/archive/refs/heads/main.zip)
 
-Choose **Campus portal** to try all three roles with sample data. Changes in the public demo stay in your browser. Use fictional details only.
+<a href="https://campushub-visualdevops7355.insightfulcherry128.chatgpt.site/demo">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/dark.webp">
+    <img src="docs/student.webp" alt="CampusHub student dashboard with attendance by subject, pending assignments and notices" width="100%">
+  </picture>
+</a>
 
-A full-stack college portal for Northfield College, a fictional campus in New Delhi. Follow an application from the public website to the admissions office, or complete an assignment from publication to grading.
+### Try it in two minutes
 
-![Northfield College homepage](docs/home.webp)
+The public demo works without an account. Choose **Campus portal**, select a sample student and keep that student selected as you switch roles. Changes stay in your browser.
+
+1. **Faculty** · In Assignments, publish a question with a future deadline.
+2. **Student** · Submit an answer to that question.
+3. **Faculty** · Save a score, then switch to **Student → Results**. The grade appears and the answer becomes read-only.
+4. **Admin** · Try a second workflow. Use **Apply now** on the homepage with a fictional email, then review the entry in **Applications**.
+
+| Workspace | Features |
+| --- | --- |
+| Public | Programme eligibility and fees, admissions, calendar, notices and campus services |
+| Student | Timetable, attendance history, assignment submission and results, downloadable text notes, printable fee statement, helpdesk |
+| Faculty | Daily attendance, coursework, marks and resource publishing |
+| Admin | Application review, fee receipts, public notices and ticket resolution |
+
+<details>
+<summary>View the college homepage</summary>
+
+![Northfield College admissions, notices and campus calendar](docs/home.webp)
+
+</details>
 
 ## Run locally
 
@@ -22,34 +46,17 @@ npm start
 
 Open http://127.0.0.1:3000 and select **Campus portal**. Stop with Ctrl+C. On Windows you can also double-click Start-CampusHub.cmd after installing Node.js.
 
-## Two-minute walkthrough
-
-1. Click **Apply now** and register a fictional applicant using a sample email such as alex@example.test.
-2. Enter **Admin → Applications** and shortlist the entry. Publish a notice and check the public homepage using the logo.
-3. Choose **Faculty → Assignments**. Publish a question with a future due date.
-4. Switch to **Student → Assignments**, submit an answer, then switch back to Faculty and grade it. The student sees the result and the answer becomes read-only.
-5. Record or correct attendance for one subject and date. Review the updated percentage in the student workspace.
-
-![Student workspace](docs/student.webp)
-
-| Workspace | Features |
-| --- | --- |
-| Public | Programme eligibility and fees, admissions, calendar, notices and campus services |
-| Student | Timetable, attendance history, assignment submission and results, downloadable text notes, printable fee statement, helpdesk |
-| Faculty | Daily attendance, coursework, marks and resource publishing |
-| Admin | Application review, fee receipts, public notices and ticket resolution |
-
 ## Portal features
-
-![Dark mode](docs/dark.webp)
 
 - Use the moon or sun control for light and dark mode. On a phone, open the navigation menu for theme and search. Reduced-motion preferences disable the entry and button animations.
 - Use **Ctrl+K** to search pages, notices, programmes and available coursework. Download the January calendar as an ICS file.
 - Use **Switch role** to choose a student record. Coursework and resources apply to the whole class. The grade report excludes ungraded submissions and counts a zero as a grade.
 - Run `node scripts/build-preview.js` to generate a standalone HTML preview with fresh demo data. The preview uses local browser storage when available. It does not sync with the SQLite database. Calendar and assignment dates in the preview are based on its build date. Use the full server for ongoing work.
-- For a guided walkthrough, try **Faculty → Assignments**, switch to **Student** for the same record, submit an answer, then save marks as Faculty and print the student's results.
 
-## Implementation
+## How it works
+
+[Trace an assignment through the code](docs/ARCHITECTURE.md) to see how the server validates roles, handles repeat submissions and locks graded answers.
+
 
 - Vanilla JS renders hash-based views in public/app.js. CSS supports mobile layouts and printing. Assets work offline.
 - Node HTTP serves a fixed set of files and a JSON API. GET /api/state returns the current workspace. POST /api/demo selects a sample role. Mutations have dedicated endpoints such as /api/submit and /api/grade.
