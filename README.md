@@ -64,6 +64,12 @@ Open http://127.0.0.1:3000 and select **Campus portal**. Stop with Ctrl+C. On Wi
 - The first start seeds college.sqlite. Restarting preserves records and clears in-memory sessions. Use a different CAMPUS_DB path for a fresh dataset. PORT defaults to 3000. Dates use Indian Standard Time.
 - Run `npm test` for integration tests with an isolated in-memory database. The included GitHub Actions workflow runs the same tests on pushes and pull requests.
 
+## Institutional pilot
+
+[Setup, security review, recovery and load results](docs/INSTITUTION.md) · [Integration tests](test/institution.test.js)
+
+A separate Linux service supports registrar-approved activation behind college SSO, individual tuition balances and signed Stripe checkout events. It has its own SQLite database. Run `npm run load` for a synthetic workload. Real payments default to off. Institutional deployment and provider validation are pending.
+
 ## Access and deployment
 
 | Mode | How to use | Data |

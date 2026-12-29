@@ -145,6 +145,13 @@ const text = (label, value = "") =>
 const form = (action, fields, button, id = "") =>
   `<form data-action="${action}"><input type="hidden" name="id" value="${id}">${fields}<button class="primary">${button}</button><small role="alert"></small></form>`;
 function openModal(kind, index) {
+  if (data.institution && (data.register || data.choose)) return;
+  if (data.institution && kind === "portal") {
+    if (!data.staff) return;
+    content.innerHTML = recordForm();
+    dialog.showModal();
+    return;
+  }
   if (kind === "portal" && data.protectedLab) {
     if (
       data.role &&
@@ -170,7 +177,7 @@ function openModal(kind, index) {
           v + " · " + programmes[i][0],
           "programmes",
         ]),
-        ...data.notices.map((n) => [n.title, "updates", n.body]),
+        ...data.notices.map((n) => [n.title, data.institution ? "Notices" : "updates", n.body]),
         ...((data.role && data.tasks) || []).map((t) => [
           t.title,
           "Assignments",
@@ -184,6 +191,7 @@ function openModal(kind, index) {
       ];
       document.querySelector("#hits").innerHTML =
         options
+          .filter(([,id]) => !data.institution || workspaceMenu().includes(id))
           .filter(([name, id, info]) =>
             (name + " " + (info || ""))
               .toLowerCase()
@@ -243,9 +251,9 @@ const menus = {
 const panel = (title, html) =>
   `<article><h3>${esc(title)}</h3>${html}</article>`;
 const group = (html) => `<div class="panels">${html}</div>`;
-const balance = () => 32000 - data.ledger.reduce((a, r) => a + r.amount, 0);
+const balance = () => (data.fee ?? 32000) - data.ledger.reduce((a, r) => a + r.amount, 0);
 const rate = (rows) =>
-  Math.round((100 * rows.filter((r) => r.present).length) / rows.length);
+  !rows.length ? 0 : Math.round((100 * rows.filter((r) => r.present).length) / rows.length);
 function view(page) {
   const {
     role,
@@ -264,6 +272,11 @@ function view(page) {
   const title = input("title", "Title");
   switch (page) {
     case "Overview": {
+      if (data.institution && admin) return group(
+        panel("Outstanding fees", `<h2>${money(balance())}</h2><a class="line" href="#Fees">View statement →</a>`) +
+        panel("Helpdesk", `<h2>${tickets.filter(t=>!t.reply).length} open</h2><a class="line" href="#Helpdesk">Review tickets →</a>`) +
+        panel("Notices", notices())
+      );
       const metrics = admin
         ? [
             [applications.length, "Applications"],
@@ -340,7 +353,7 @@ function view(page) {
               faculty ? "Ready to grade" : "Due " + date(t.due),
               "Assignments",
             ]);
-      return `${data.canExport && admin ? '<button class="line" data-backup>Download campus backup</button>' : ""}${admin && data.mailEnabled ? '<button class="line" data-notify>Email me a summary</button>' : ""}<div class="metrics">${shortcuts}</div><section class="split">${summary}${panel(admin ? "Open tickets" : faculty ? "Grading queue" : "Upcoming assignments", queue.map(([title, sub, page]) => `<a class="hit" href="#${page}"><div>${esc(title)}<small>${sub}</small></div>${arrow}</a>`).join("") || "<p>You're all caught up.</p>")}${panel("Latest notices", notices())}${panel("January 2027", calendar())}</section>`;
+      return `${data.canExport && admin ? '<button class="line" data-backup>Download campus backup</button>' : ""}${admin && data.mailEnabled ? '<button class="line" data-notify>Email me a summary</button>' : ""}<div class="metrics">${shortcuts}</div><section class="split">${summary}${panel(admin ? "Open tickets" : faculty ? "Grading queue" : "Upcoming assignments", queue.map(([title, sub, page]) => `<a class="hit" href="#${page}"><div>${esc(title)}<small>${sub}</small></div>${arrow}</a>`).join("") || "<p>You're all caught up.</p>")}${panel("Latest notices", notices())}${data.institution ? "" : panel("January 2027", calendar())}</section>`;
     }
     case "Results": {
       const graded = tasks.filter((t) => t.score != null);
@@ -400,7 +413,7 @@ function view(page) {
                 n = rows.filter((r) => r.present).length;
               return panel(
                 s,
-                `<h2>${rate(rows)}%</h2><progress max="${rows.length}" value="${n}"></progress><p>${n} of ${rows.length} classes attended</p><details><summary>Class history</summary>${rows.map((r) => `<p>${date(r.day)} · ${r.present ? "Present" : "Absent"}</p>`).join("")}</details>`,
+                `<h2>${rate(rows)}%</h2><progress max="${rows.length || 1}" value="${n}"></progress><p>${n} of ${rows.length} classes attended</p><details><summary>Class history</summary>${rows.map((r) => `<p>${date(r.day)} · ${r.present ? "Present" : "Absent"}</p>`).join("")}</details>`,
               );
             })
             .join(""),
@@ -455,8 +468,8 @@ function view(page) {
     case "Fees":
       return group(
         panel(
-          "Semester III · ₹32,000",
-          `<h2>${money(balance())} due</h2><p>Sample fee ledger · No real charges</p>${!admin && balance() && data.payments ? '<button class="primary" data-checkout>Pay balance in test mode</button>' : ""}${admin && balance() ? form("receipt", input("amount", "Record amount received (₹)", "number", `min="1" max="${balance()}"`), "Add receipt") : ""}`,
+          data.institution ? "Tuition · " + money(data.fee) : "Semester III · ₹32,000",
+          `<h2>${money(balance())} due</h2><p>${data.institution ? (data.paymentMode === "live" ? "Payments appear here after bank confirmation." : data.paymentMode === "test" ? "Test payments only" : "Online payments disabled") : "Sample fee ledger · No real charges"}</p>${!admin && balance() && data.payments ? `<button class="primary" data-checkout>${data.paymentMode === "live" ? "Pay " + money(balance()) + " via Stripe" : "Pay balance in test mode"}</button>` : ""}${admin && !data.institution && balance() ? form("receipt", input("amount", "Record amount received (₹)", "number", `min="1" max="${balance()}"`), "Add receipt") : ""}`,
         ) +
           panel(
             "Receipt history",
@@ -527,14 +540,28 @@ function view(page) {
       );
   }
 }
+function workspaceMenu() {
+  const items = menus[data.role];
+  return data.institution ? items.filter(p => !["Timetable","Applications"].includes(p)) : items;
+}
+function recordForm() {
+  return `<h2>${data.register ? "Activate college account" : "Find a student"}</h2>
+    <p>${data.register ? "Enter the ID issued to you by the registrar. Your college sign-in must match the approved email." : "Enter the student’s enrollment ID to open their record."}</p>
+    ${form(data.register ? "register" : "select", input("enrollment","College ID"),data.register ? "Activate account" : "Open record")}`;
+}
 function render() {
   if (dialog.open) dialog.close();
-  const page = location.hash.slice(1) || "home";
-  const menu = menus[data.role];
+  if (data.institution && (data.register || data.choose)) {
+    app.innerHTML = `<main class="wrap"><article>${logo}${recordForm()}<a href="/logout">Sign out</a></article></main>`;
+    return;
+  }
+  const menu = workspaceMenu();
+  let page = location.hash.slice(1) || "home";
+  if (data.institution && !menu.includes(page)) page = "Overview";
   if (menu?.includes(page)) {
-    app.innerHTML = `<div class="workspace"><aside><div class="brandrow">${logo}<button class="circle hamburger" data-menu aria-label="Navigation" aria-expanded="false">${icon("menu")}</button></div><div class="menu">${menu.map((p) => `<a href="#${p}" class="${p === page ? "active" : ""}">${icon(pages[p])}${p}</a>`).join("")}</div><div class="identity"><b>${esc(data.name)}</b><small>${data.role} · ${data.hosted ? "Online" : data.protectedLab ? "Local lab" : "Demo"}</small></div></aside>
-    <main><div class="bar"><label>${data.role} portal</label>${tools()}<button class="switch" data-open="portal">${data.hosted ? "Workspace" : "Switch role"}</button><button class="circle" data-logout aria-label="Sign out" title="Sign out">${icon("out")}</button></div>
-    <div class="welcome"><h2>${page === "Overview" ? "Welcome, " + data.name : page}</h2><p>${page === "Applications" ? "Admissions 2027–28" : data.roster[data.student] + " · BCA " + (203 + data.student) + " · Semester III"}</p></div>${view(page)}</main></div>`;
+    app.innerHTML = `<div class="workspace"><aside><div class="brandrow">${logo}<button class="circle hamburger" data-menu aria-label="Navigation" aria-expanded="false">${icon("menu")}</button></div><div class="menu">${menu.map((p) => `<a href="#${p}" class="${p === page ? "active" : ""}">${icon(pages[p])}${p}</a>`).join("")}</div><div class="identity"><b>${esc(data.name)}</b><small>${data.role} · ${data.institution ? "College" : data.hosted ? "Online" : data.protectedLab ? "Local lab" : "Demo"}</small></div></aside>
+    <main><div class="bar"><label>${data.role} portal</label>${tools()}<button class="switch" data-open="portal" ${data.institution && !data.staff ? "hidden" : ""}>${data.institution ? "Find student" : data.hosted ? "Workspace" : "Switch role"}</button><button class="circle" data-logout aria-label="Sign out" title="Sign out">${icon("out")}</button></div>
+    <div class="welcome"><h2>${page === "Overview" ? "Welcome, " + esc(data.name) : page}</h2><p>${data.institution ? esc(data.studentName) + " · " + esc(data.enrollment) : page === "Applications" ? "Admissions 2027–28" : data.roster[data.student] + " · BCA " + (203 + data.student) + " · Semester III"}</p></div>${view(page)}</main></div>`;
     document.querySelector(".active").setAttribute("aria-current", "page");
   } else {
     app.innerHTML = home();
@@ -544,18 +571,27 @@ function render() {
   if (!document.getElementById(page)) window.scrollTo(0, 0);
 }
 async function request(action, values) {
+  const headers = {};
+  if (data?.institution && data.staff && data.enrollment)
+    headers["X-Record"] = data.enrollment;
   const res = await fetch(
     "/api/" + action,
     values
       ? {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { ...headers, "Content-Type": "application/json" },
           body: JSON.stringify(values),
         }
-      : {},
+      : { headers },
   );
   const result = await res.json();
-  if (!res.ok) throw Error(result.error);
+  if (!res.ok) {
+    if (data?.institution && (res.status === 401 || (res.status === 403 && action === "state"))) {
+      dialog.close();
+      app.textContent = "Access expired. Sign in again through your college.";
+    }
+    throw Error(result.error);
+  }
   if (action === "notify" || action === "checkout") return result;
   data = result;
 }
@@ -660,6 +696,10 @@ document.addEventListener("click", async (event) => {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
+  if (data.institution && "logout" in d) {
+    location.replace("/logout");
+    return;
+  }
   if (d.role || "logout" in d) {
     try {
       await request(d.role ? "demo" : "logout", {
@@ -692,7 +732,7 @@ document.addEventListener("submit", async (e) => {
     const pos = window.scrollY;
     await request(f.dataset.action, values);
     dialog.close();
-    if (f.dataset.action === "login") {
+    if (["login","register","select"].includes(f.dataset.action)) {
       content.replaceChildren();
       if (location.hash === "#Overview") render();
       else location.hash = "Overview";
@@ -734,7 +774,7 @@ dialog.addEventListener("click", (e) => {
 try {
   await request("state");
   const paid = new URLSearchParams(location.search).get("paid");
-  if (paid && data.payments) {
+  if (paid && data.payments && !data.institution) {
     try {
       await request("confirm", {
         context: data.role + ":" + data.student,

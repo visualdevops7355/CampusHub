@@ -1,3 +1,9 @@
 *.sqlite*
 CampusHub.html
 worker/
+.env
+.env.*
+*.db*
+*.sock
+*.jsonl
+private/

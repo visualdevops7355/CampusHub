@@ -1,0 +1,83 @@
+# CampusHub institutional pilot
+
+**Pre-deployment build for one academic cohort.** The public demo, local lab and hosted D1 workspace remain independent. This server starts with an empty SQLite database. It serves the same dashboard components, omits the fictional timetable, admissions and public role selector, and uses the four course subjects defined in core.js. All staff assigned to this cohort can access its students within their role. Separate cohorts need separate deployments or an additional authorization model.
+
+## Provision a staging instance
+
+Use Linux, Node.js 24+, one service identity, local durable storage and a private directory. The CLI reads an approved JSON array from standard input. Each record needs a unique uppercase college ID, unique verified email, display name, role and whole-rupee tuition amount. Staff amounts must be zero. The following example uses synthetic data only.
+
+```sh
+umask 077
+mkdir -m 700 private
+export CAMPUS_DB="$PWD/private/college.sqlite"
+export CAMPUS_SOCKET="$PWD/private/portal.sock"
+export CAMPUS_ORIGIN=https://college.example.invalid
+node institutional/manage.js import <<'JSON'
+[
+  {"enrollment":"S001","name":"Demo Student","email":"student@example.invalid","role":"student","fee":18000},
+  {"enrollment":"F001","name":"Demo Faculty","email":"faculty@example.invalid","role":"faculty","fee":0},
+  {"enrollment":"A001","name":"Demo Admin","email":"admin@example.invalid","role":"admin","fee":0}
+]
+JSON
+npm run institution
+```
+
+Import is insert-only and atomic. The registrar must verify identity and role before import. Keep real rosters and payment secrets out of source control. For revocation use `node institutional/manage.js disable S001` and revoke the SSO account. Reassignment and corrections require registrar review. Avoid reusing issued email addresses or enrollment numbers.
+
+### Trusted gateway contract
+
+The app only listens on the private Unix socket. A trusted HTTPS reverse proxy running with access to that socket must authenticate every browser request through the college identity provider, validate tokens and manage session expiration, MFA and logout. Terminate `/logout` at that gateway. Strip incoming identity headers and replace them using verified claims on every request.
+
+| Header | Source |
+| --- | --- |
+| X-Campus-Subject | Stable subject scoped to the trusted issuer |
+| X-Campus-Email | Verified institutional email |
+| X-Campus-Verified | Literal true only for verified email |
+
+Never expose the socket or let a browser set these values. At the proxy, limit requests per account and IP, cap bodies, preserve Origin and disable caching. Allow only POST /stripe/events without SSO for Stripe and preserve its original raw bytes and signature. This route independently verifies the event. Validate this setup in staging before admitting any student. An enrollment ID is a lookup field. Authentication comes from the gateway.
+
+On first login, enter the registrar-issued ID. Activation binds the verified account to the subject. Staff can find a record by ID. Students can only access their own record. A staff member can publish assignments, record attendance or grade work as faculty. Admins can issue notices and resolve requests. No user can self-assign a role.
+
+## Tuition
+
+Payments default to off. Use a dedicated Stripe account or environment for this deployment. Supply credentials through the deployment secret manager. Never paste them into GitHub, logs or chat.
+
+1. Configure PAYMENT_MODE=test with STRIPE_SECRET and STRIPE_WEBHOOK_SECRET from Stripe test mode. Register the HTTPS /stripe/events endpoint for checkout.session.completed and checkout.session.expired.
+2. Run the [Stripe Checkout fulfillment walkthrough](https://docs.stripe.com/checkout/fulfillment) in staging. Verify success, decline, cancellation, retries and delayed callbacks. The browser redirect never posts a credit. Refresh Fees after webhook delivery.
+3. Monitor webhook failures and pending orders. Checkout uses one idempotency key per pending order. After 23 hours unresolved orders require reconciliation with Stripe. A verified expiry releases the pending order. Never manually delete an unresolved order to permit a second charge.
+4. Before live operation obtain merchant approval for INR card payments, institution approval for actual fee amounts and an approved process for settlements, refunds, disputes and receipts. Complete provider testing and reconciliation first. Use a separate clean live database and live webhook endpoint with their own secrets. Only live mode with ENABLE_LIVE_CHARGES=YES and the corresponding live credentials enables charges.
+
+One tuition balance per student is supported. Refunds, chargebacks, partial payments and automated settlement reconciliation are outside this pilot. Keep charges disabled until the finance team owns those workflows. See [signed webhook delivery](https://docs.stripe.com/webhooks) and [idempotency](https://docs.stripe.com/api/idempotent_requests).
+
+## Backup and restore
+
+Back up to a new private path each time. The command prints the SHA-256 digest. Save it separately in trusted storage. Encrypt snapshots at rest, restrict access and keep off-site copies. The SQLite file contains personal data.
+
+```sh
+archive="$PWD/private/backup-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+digest=$(node institutional/manage.js backup "$archive") || exit 1
+CAMPUS_DB="$PWD/private/recovered.sqlite" node institutional/manage.js restore "$archive" "$digest"
+```
+
+Restore checks the digest, schema identifier, integrity and foreign keys and refuses to overwrite an existing database. Run recovery on an isolated host. Compare enrollment, ledger, orders and audit history to the source. Reconcile Stripe events and account revocations since the snapshot before cutover. Stop traffic, retain the old database, switch CAMPUS_DB to the verified restored copy and run read-only smoke checks before reopening writes. This procedure applies only to the institutional SQLite service. Schedule encrypted backups and define retention, recovery targets and drills with the college.
+
+## Engineering checks
+
+Run `npm test` and `npm run load` from the repository root. The load script creates a temporary file and targets its own loopback server. It checks the student ID, balance, attendance count and persisted ticket writes. It never targets a deployed endpoint.
+
+| Local synthetic run | Observed |
+| --- | --- |
+| Students / attendance rows | 10,000 / 200,000 |
+| Concurrent clients / requests | 200 / 25,000 |
+| State reads / ticket writes | 22,500 / 2,500 |
+| Failed requests | 0 |
+| Throughput | 1,384 requests/s |
+| Median / p95 / p99 | 83 / 175 / 390 ms |
+
+This single-machine run excludes TLS, SSO, actual payments, WAN latency, a populated course history and multiple app instances. Repeat under expected peak traffic in staging, including large classes, provider delays and storage failure. The synchronous database and unpaginated history need review before increasing capacity.
+
+### Security review and release gates
+
+Automated checks cover roster imports, disabled accounts, identity binding, origin checks, per-student isolation, role enforcement, payment replay, invalid event signatures, restore consistency and rejection of corrupted backups. Payment fixtures run offline. The UI checks use a minimal document stub. The Unix socket startup test is mandatory in Linux CI.
+
+Outstanding gates are an independent security review, real gateway and merchant verification, browser acceptance tests, privacy and retention approval, monitoring and incident response, and an off-site recovery exercise on the intended infrastructure. Record a named owner and sign-off for each before admitting real users. See the [OWASP authorization checklist](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html).

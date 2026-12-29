@@ -9,6 +9,8 @@
   "scripts": {
     "protected": "node server.js --protected",
     "start": "node server.js",
+    "institution": "node institutional/server.js",
+    "load": "node institutional/load.js",
     "test": "node --test"
   }
 }
