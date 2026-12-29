@@ -193,3 +193,24 @@ test("Institution CLI starts only on a private socket and serves the activation 
   child.kill();
   await once(child,"exit");
 });
+test("A verified expiry releases a checkout without crediting tuition",async t=>{
+  const {db}=database(t);
+  const keys=[];
+  const pay=()=>checkout(db,{id:1,role:"student"},origin,config,async (_,options)=>{
+    keys.push(options.headers["Idempotency-Key"]);
+    return Response.json({id:"cs_test_"+keys.length,livemode:false,url:"https://checkout.stripe.com/example"});
+  });
+  await pay();
+  const raw=Buffer.from(JSON.stringify({type:"checkout.session.expired",livemode:false,
+    data:{object:{metadata:{ref:keys[0]},id:"cs_test_1",mode:"payment",payment_status:"unpaid",
+      status:"expired",amount_total:1200000,currency:"inr",livemode:false}}}));
+  const ts=Math.floor(Date.now()/1000);
+  const mac=createHmac("sha256",config.secret).update(ts+".").update(raw).digest("hex");
+  const expire=()=>webhook(db,raw,"t="+ts+",v1="+mac,config);
+  expire();
+  await pay();
+  expire();
+  assert.notEqual(keys[0],keys[1]);
+  assert.equal(db.prepare("SELECT count(*) n FROM ledger").get().n,0);
+  assert.equal(db.prepare("SELECT ref FROM orders WHERE status='pending'").get().ref,keys[1]);
+});

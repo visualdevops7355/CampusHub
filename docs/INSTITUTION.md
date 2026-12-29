@@ -63,7 +63,7 @@ Restore checks the digest, schema identifier, integrity and foreign keys and ref
 
 ## Engineering checks
 
-Run `npm test` and `npm run load` from the repository root. The load script creates a temporary file and targets its own loopback server. It checks the student ID, balance, attendance count and persisted ticket writes. It never targets a deployed endpoint.
+Run `npm test` and `npm run load` from the repository root. The original 200-client measurements below used the fetch transport (repeat with `npm run load -- --fetch`). The load script creates a temporary file and targets its own loopback server. It checks the student ID, balance, attendance count and persisted ticket writes. It never targets a deployed endpoint.
 
 | Local synthetic run | Observed |
 | --- | --- |
@@ -101,3 +101,19 @@ Perform the separate financial and identity reconciliation described above. To r
 ## Verification scope
 
 The internal review covers code paths and synthetic data. It does not certify the security of any college's identity gateway, billing account or deployed network. The test suite checks activation and fee statement rendering with headless Chrome in GitHub Actions. Enrollment is submitted through the API in that smoke test. A full interactive walkthrough with institutional users is still needed.
+
+## Larger synthetic workload and recovery results
+
+Run `npm run load -- --large` from the repository root on an isolated machine. The fixture creates 50,000 synthetic accounts, 1,000,000 attendance entries and 400,000 graded submissions. Four hundred virtual clients each issue 250 operations. The mix is 90,000 state reads and 10,000 ticket writes. The timeout is 15 seconds, including waiting for a connection. The process exits with a failure code on any incorrect response, timeout, write-count discrepancy or restore count mismatch.
+
+| Transport | Failed requests | Ticket rows | p95 | p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Node fetch, default pool | 1,656 | 9,998 | 312 ms | 15,045 ms |
+| Node HTTP, up to 400 sockets | 1,237 | 10,000 | 368 ms | 15,038 ms |
+| Node HTTP, up to 128 sockets with client queue | 0 | 10,000 | 647 ms | 904 ms |
+
+In the 128-socket run, all 100,000 requests completed in 103.22 seconds, about 969 requests/s. Median latency including queuing was 378 ms. The subsequent SQLite backup took 6.009 seconds. Recovery and count verification took 7.192 seconds. All five measured row counts matched. These results apply only to this workload and hardware.
+
+The first run did not classify individual errors. The second recorded timeout errors. After the second run a SQLite backup took 4.652 seconds and a fresh restore with integrity and count checks took 6.694 seconds. All 50,000 people, 1,000,000 attendance entries, 400,000 submissions, 10,000 tickets and 10,000 audit events were present in the recovered database. These timings concern SQLite only. The encrypted archive round trip is covered separately by the automated tests.
+
+Use `--large --fetch` for the original transport or `--large --unbounded` for one possible socket per client. The default HTTP agent limits open sockets to 128 and queues further work in the client. The client pool does not change the deployed server. These measurements do not establish a root cause or a production capacity guarantee. Verify limits, overload behavior, latency and error budgets with the intended reverse proxy and application hosted separately from the load generator before rollout.

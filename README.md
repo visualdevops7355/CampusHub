@@ -66,7 +66,7 @@ Open http://127.0.0.1:3000 and select **Campus portal**. Stop with Ctrl+C. On Wi
 
 ## Institutional pilot
 
-[Setup, security review, recovery and load results](docs/INSTITUTION.md) · [Integration tests](test/institution.test.js)
+[Deployment and load results](docs/INSTITUTION.md) · [Internal review](docs/REVIEW.md) · [Integration tests](test/institution.test.js)
 
 A separate Linux service supports registrar-approved activation behind college SSO, individual tuition balances and signed Stripe checkout events. It has its own SQLite database. Run `npm run load` for a synthetic workload. Real payments default to off. Institutional deployment and provider validation are pending.
 
