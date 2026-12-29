@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily CampusHub backup and recovery drill
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 UTC
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

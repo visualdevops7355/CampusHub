@@ -1,0 +1,21 @@
+[Unit]
+Description=Create and verify a CampusHub encrypted backup
+RequiresMountsFor=/srv/campushub/private /mnt/campushub-backups
+AssertPathIsMountPoint=/mnt/campushub-backups
+
+[Service]
+Type=oneshot
+User=campushub
+WorkingDirectory=/srv/campushub
+Environment=CAMPUS_DB=/srv/campushub/private/college.sqlite
+LoadCredential=vault.key:/etc/campushub/vault.key
+Environment=CAMPUS_KEY_FILE=%d/vault.key
+ExecStart=/bin/sh -ec 'exec /usr/bin/node institutional/manage.js seal "/mnt/campushub-backups/college-$(date -u +%%Y%%m%%dT%%H%%M%%SZ).campus"'
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/campushub/private /mnt/campushub-backups
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+TimeoutStartSec=30min

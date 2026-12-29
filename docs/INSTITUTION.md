@@ -81,3 +81,23 @@ This single-machine run excludes TLS, SSO, actual payments, WAN latency, a popul
 Automated checks cover roster imports, disabled accounts, identity binding, origin checks, per-student isolation, role enforcement, payment replay, invalid event signatures, restore consistency and rejection of corrupted backups. Payment fixtures run offline. The UI checks use a minimal document stub. The Unix socket startup test is mandatory in Linux CI.
 
 Outstanding gates are an independent security review, real gateway and merchant verification, browser acceptance tests, privacy and retention approval, monitoring and incident response, and an off-site recovery exercise on the intended infrastructure. Record a named owner and sign-off for each before admitting real users. See the [OWASP authorization checklist](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html).
+
+## Scheduled encrypted recovery drills
+
+The [service](../ops/campushub-backup.service) and [timer](../ops/campushub-backup.timer) are deployment templates for an institutional host. They are inactive in the public portfolio. Each run takes a consistent SQLite snapshot, encrypts it with AES-256-GCM, reads the encrypted artifact back, checks the recovered bytes and restores a trial database with integrity and foreign-key checks. A backup is published only after verification. The sealed archive contains sensitive records. Neither keys nor data belong in the repository.
+
+1. Install the app under /srv/campushub with Node 24+ at /usr/bin/node. Use a dedicated campushub service account. Keep the database in private/ on an encrypted volume with space for three more database copies.
+2. Use a key management system to provision a random 32-byte binary key at /etc/campushub/vault.key. Restrict access to the service credential mechanism. Escrow a recovery copy separately, record the key version, and retain older keys while their archives are retained. Never store a key beside a backup.
+3. Provision a separate, protected backup mount at /mnt/campushub-backups with hard-link support. The job stops if the mount is missing. Configure external retention, independent replication and alerts for job failures, stale snapshots and low space. A host crash may leave temporary copies in private .campus-* directories. Inspect these only after confirming no job is running.
+4. Review the units and adapt paths and schedule on the approved server. Run systemd-analyze verify on both units. Install them under /etc/systemd/system, reload systemd, run the service once and inspect the journal and archive. Enable the timer only after a successful manual recovery. The example runs daily at 02:00 UTC with up to five minutes of jitter.
+5. For recovery, use the matching key via CAMPUS_KEY_FILE and a fresh CAMPUS_DB path on an isolated host. Run the following from the repository root with private environment variables already set.
+
+```sh
+node institutional/manage.js recover "$ARCHIVE_PATH"
+```
+
+Perform the separate financial and identity reconciliation described above. To run an individual backup with the same checks, use `node institutional/manage.js seal "$NEW_ARCHIVE_PATH"`. Existing destinations are preserved. The earlier plain backup commands are for controlled local drills only.
+
+## Verification scope
+
+The internal review covers code paths and synthetic data. It does not certify the security of any college's identity gateway, billing account or deployed network. The test suite checks activation and fee statement rendering with headless Chrome in GitHub Actions. Enrollment is submitted through the API in that smoke test. A full interactive walkthrough with institutional users is still needed.
